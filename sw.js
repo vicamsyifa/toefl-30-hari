@@ -1,7 +1,7 @@
 // Service worker: aplikasi tetap bisa dibuka tanpa internet.
 // Strategi: ambil versi terbaru dari jaringan dulu, kalau offline pakai salinan tersimpan.
-const CACHE = 'toefl30-v4';
-const FILES = ['./', './index.html', './css/app.css?v=4', './js/firebase-config.js?v=4', './js/app.js?v=4', './manifest.webmanifest',
+const CACHE = 'toefl30-v5';
+const FILES = ['./', './index.html', './css/app.css?v=5', './js/firebase-config.js?v=5', './js/app.js?v=5', './manifest.webmanifest',
   './data/roadmap.js', './data/vocab.js', './data/structure.js', './data/listening.js', './data/reading.js', './data/videos.js',
   './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
