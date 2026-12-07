@@ -321,3 +321,5 @@ input[type=text],input[type=number],input[type=date],select,textarea{border-colo
 .steps li::marker{font-family:var(--serif);color:var(--brick);font-size:20px}
 .steps.big li{padding-left:4px}
 @media(max-width:600px){.plant{grid-template-columns:110px minmax(0,1fr);padding:14px}.pmini{width:28px;height:32px}}
+.saved i.on{background:#5fae6b}
+.saved i.warn{background:#e8873a}

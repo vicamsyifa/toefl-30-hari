@@ -21,7 +21,8 @@ let S = null;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { }
 if (!S || !S.settings) S = blank();
 S = Object.assign(blank(), S); S.settings = Object.assign(blank().settings, S.settings);
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Gagal menyimpan progres di browser ini'); } };
+const localSave = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Gagal menyimpan progres di browser ini'); } };
+const save = () => { localSave(); if (window.__toeflSync) window.__toeflSync(); };
 const touch = n => { const k = today(); S.activity[k] = (S.activity[k] || 0) + n; };
 save();
 
@@ -496,7 +497,7 @@ function pageVocab() {
   const say = $('#vsay'); if (say) say.onclick = () => { const w = VOC.find(v => v[0] === vs.queue[vs.i]); speak([{ s: 'W', t: w[0] }, { s: 'W', t: w[3] }]); };
   const grade = ok => {
     const k = vs.queue[vs.i], c = S.vocab[k] || { box: 0 };
-    c.box = ok ? Math.min(5, c.box + 1) : 0; c.due = addDays(today(), ok ? GAP[c.box] : 1); S.vocab[k] = c;
+    c.box = ok ? Math.min(5, c.box + 1) : 0; c.due = addDays(today(), ok ? GAP[c.box] : 1); c.t = Date.now(); S.vocab[k] = c;
     if (ok) vs.ok++;
     vs.i++; vs.show = false; touch(1);
     if (vs.i >= vs.queue.length) { const t = vocabTask || `d${dayNow()}-vocab`; doneTask(t); vocabTask = null; }
@@ -560,15 +561,17 @@ function pageSettings() {
    <label class="f">Suara wanita (W)<select id="vw">${opt(st.voiceW)}</select></label>
    <label class="f">Kecepatan bicara: <span id="rv">${st.rate}</span><input type="range" id="sr" min="0.7" max="1.2" step="0.02" value="${st.rate}"></label>
    <button class="btn" id="vtest">Tes suara</button></div></div>
-  <div class="card"><h2>Cadangan data</h2><p class="small mute">Progres tersimpan di browser ini saja. Simpan file cadangan secara berkala, terutama sebelum membersihkan riwayat browser.</p><div class="row" style="margin-top:10px"><button class="btn" id="exp">Unduh cadangan</button><label class="btn">Pulihkan dari file<input type="file" id="imp" accept=".json" hidden></label><button class="btn ghost" id="rst">Reset semua progres</button></div></div></div></div>`;
-  $('#ssave').onclick = () => { st.target = Math.min(677, Math.max(310, +$('#st').value || 500)); st.start = $('#ss').value || st.start; st.exam = $('#se').value || st.exam; st.newWords = Math.max(3, +$('#sn').value || 10); save(); toast('Tersimpan'); };
+  ${syncCard()}
+  <div class="card"><h2>Cadangan data</h2><p class="small mute">Progres selalu tersimpan di browser ini, dan juga di akunmu kalau sinkron aktif. File cadangan berguna sebagai pengaman tambahan.</p><div class="row" style="margin-top:10px"><button class="btn" id="exp">Unduh cadangan</button><label class="btn">Pulihkan dari file<input type="file" id="imp" accept=".json" hidden></label><button class="btn ghost" id="rst">Reset semua progres</button></div></div></div></div>`;
+  bindSyncCard();
+  $('#ssave').onclick = () => { S._sat = Date.now(); st.target = Math.min(677, Math.max(310, +$('#st').value || 500)); st.start = $('#ss').value || st.start; st.exam = $('#se').value || st.exam; st.newWords = Math.max(3, +$('#sn').value || 10); save(); toast('Tersimpan'); };
   $('#vm').onchange = e => { st.voiceM = e.target.value; save(); };
   $('#vw').onchange = e => { st.voiceW = e.target.value; save(); };
   $('#sr').oninput = e => { st.rate = +e.target.value; $('#rv').textContent = st.rate; save(); };
   $('#vtest').onclick = () => speak([{ s: 'W', t: 'Have you finished the reading assignment for tomorrow?' }, { s: 'M', t: "Not yet. I've barely started it." }, { s: 'N', t: 'What does the man mean?' }]);
   $('#exp').onclick = () => { const b = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `toefl30-cadangan-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
-  $('#imp').onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const d = JSON.parse(t); if (!d.settings) throw 0; S = Object.assign(blank(), d); save(); toast('Data dipulihkan'); render(); }).catch(() => toast('File cadangan tidak valid')); };
-  $('#rst').onclick = e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Klik lagi untuk hapus semua'; return; } S = blank(); save(); toast('Progres direset'); render(); };
+  $('#imp').onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const d = JSON.parse(t); if (!d.settings) throw 0; S = Object.assign(blank(), d); S._reset = Date.now(); save(); toast('Data dipulihkan'); render(); }).catch(() => toast('File cadangan tidak valid')); };
+  $('#rst').onclick = e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Klik lagi untuk hapus semua'; return; } S = blank(); S._reset = Date.now(); save(); toast('Progres direset'); render(); };
 }
 
 /* ---------- langkah berikutnya ---------- */
@@ -661,6 +664,99 @@ function pageGuide() {
   $('#rewel').onclick = welcome;
 }
 
+/* ---------- sinkron laptop & HP (Firebase, login Google) ---------- */
+// Progres disimpan di dokumen users/{uid}. Data lokal dan online digabung (tidak saling menimpa),
+// jadi latihan yang dikerjakan offline di satu perangkat tidak hilang.
+const FB = window.FIREBASE_CONFIG, FBV = '10.12.2';
+let DEV = ''; try { DEV = localStorage.getItem('toefl30.dev') || Math.random().toString(36).slice(2); localStorage.setItem('toefl30.dev', DEV); } catch (e) { DEV = 'x'; }
+const sync = { user: null, ref: null, on: false, timer: 0, status: FB && FB.apiKey ? 'Belum masuk' : 'Belum diaktifkan', unsub: null, ready: false };
+function mergeState(a, b) {
+  if (!b || !b.settings) return a; if (!a || !a.settings) return b;
+  const ra = a._reset || 0, rb = b._reset || 0;
+  if (rb > ra) return Object.assign(blank(), b);
+  if (ra > rb) return a;
+  const o = blank(), newer = (b._sat || 0) > (a._sat || 0) ? b : a;
+  o.settings = Object.assign({}, a.settings, b.settings, newer.settings);
+  o._sat = Math.max(a._sat || 0, b._sat || 0); o._reset = ra;
+  o.guideSeen = !!(a.guideSeen || b.guideSeen);
+  for (const k of new Set([...Object.keys(a.tasks || {}), ...Object.keys(b.tasks || {})])) o.tasks[k] = !!((a.tasks || {})[k] || (b.tasks || {})[k]);
+  for (const k of new Set([...Object.keys(a.activity || {}), ...Object.keys(b.activity || {})])) o.activity[k] = Math.max((a.activity || {})[k] || 0, (b.activity || {})[k] || 0);
+  const m = new Map(); [...(a.attempts || []), ...(b.attempts || [])].forEach(x => m.set(x.id, x)); o.attempts = [...m.values()].sort((x, y) => x.id - y.id);
+  for (const k of new Set([...Object.keys(a.items || {}), ...Object.keys(b.items || {})])) { const x = (a.items || {})[k], y = (b.items || {})[k]; o.items[k] = !x ? y : !y ? x : (y.seen > x.seen || (y.seen === x.seen && (y.t || 0) > (x.t || 0))) ? y : x; }
+  for (const k of new Set([...Object.keys(a.vocab || {}), ...Object.keys(b.vocab || {})])) { const x = (a.vocab || {})[k], y = (b.vocab || {})[k]; o.vocab[k] = !x ? y : !y ? x : ((y.t || 0) > (x.t || 0) || ((y.t || 0) === (x.t || 0) && y.box > x.box)) ? y : x; }
+  return o;
+}
+function syncBadge() {
+  const b = $('.saved'); if (!b) return;
+  const on = sync.user && sync.on, err = /gagal|terputus|belum terkirim/i.test(sync.status);
+  b.innerHTML = `<i class="${on ? (err ? 'warn' : 'on') : ''}"></i>${on ? (err ? 'Sinkron tertunda' : 'Tersinkron') : 'Tersimpan di perangkat ini'}`;
+  b.title = sync.status;
+  const s = $('#syncSt'); if (s) s.textContent = sync.status;
+}
+function setSync(t) { sync.status = t; syncBadge(); }
+function loadScript(src) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
+async function initSync() {
+  syncBadge();
+  if (!FB || !FB.apiKey) return;
+  try {
+    for (const m of ['app', 'auth', 'firestore']) await loadScript(`https://www.gstatic.com/firebasejs/${FBV}/firebase-${m}-compat.js`);
+    firebase.initializeApp(FB);
+    sync.ready = true;
+    firebase.auth().getRedirectResult().catch(e => setSync('Gagal masuk: ' + e.code));
+    firebase.auth().onAuthStateChanged(u => {
+      sync.user = u;
+      if (u) startSync(); else { if (sync.unsub) sync.unsub(); sync.on = false; sync.ref = null; setSync('Belum masuk'); }
+      if (location.hash === '#pengaturan') render();
+    });
+  } catch (e) { setSync('Sinkron tidak bisa dimuat (sedang offline?). Progres tetap tersimpan di perangkat ini.'); }
+}
+async function startSync() {
+  sync.ref = firebase.firestore().collection('users').doc(sync.user.uid);
+  setSync('Menyinkronkan…');
+  try {
+    const snap = await sync.ref.get();
+    if (snap.exists) { S = mergeState(S, JSON.parse(snap.data().data || '{}')); localSave(); }
+    sync.on = true;
+    await pushNow();
+    if (location.hash !== '#kuis') render();
+    if (sync.unsub) sync.unsub();
+    sync.unsub = sync.ref.onSnapshot(sn => {
+      if (!sn.exists || sn.metadata.hasPendingWrites) return;
+      const d = sn.data(); if (d.dev === DEV) return;
+      S = mergeState(S, JSON.parse(d.data || '{}')); localSave();
+      setSync('Tersinkron ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+      if (!['#kuis', '#pengaturan', '#kosakata'].includes(location.hash)) render();
+    }, e => setSync('Sinkron terputus: ' + e.code));
+  } catch (e) { setSync('Gagal sinkron: ' + (e.code || e.message)); }
+}
+function pushNow() {
+  if (!sync.ref || !sync.on) return Promise.resolve();
+  clearTimeout(sync.timer);
+  setSync('Mengirim…');
+  return sync.ref.set({ data: JSON.stringify(S), at: Date.now(), dev: DEV })
+    .then(() => setSync('Tersinkron ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })))
+    .catch(e => setSync('Belum terkirim (' + (e.code || 'offline') + '). Akan dicoba lagi saat menyimpan berikutnya.'));
+}
+window.__toeflSync = () => { if (!sync.on) return; clearTimeout(sync.timer); sync.timer = setTimeout(pushNow, 2500); };
+function signIn() {
+  if (!sync.ready) return toast('Sinkron belum siap. Periksa koneksi internet.');
+  const p = new firebase.auth.GoogleAuthProvider();
+  firebase.auth().signInWithPopup(p).catch(e => {
+    if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request', 'auth/web-storage-unsupported'].includes(e.code)) firebase.auth().signInWithRedirect(p);
+    else if (e.code !== 'auth/popup-closed-by-user') setSync('Gagal masuk: ' + e.code);
+  });
+}
+function syncCard() {
+  if (!FB || !FB.apiKey) return `<div class="card"><h2>Sinkron laptop & HP</h2><p class="small mute">Belum diaktifkan. Setelah proyek Firebase dibuat dan konfigurasinya dipasang, di sini akan muncul tombol Masuk dengan Google.</p></div>`;
+  return `<div class="card"><h2>Sinkron laptop & HP</h2>${sync.user ? `<p>Masuk sebagai <b>${esc(sync.user.email || sync.user.displayName || 'akun Google')}</b>. Progres otomatis sama di semua perangkat yang masuk dengan akun ini.</p>` : `<p class="small">Masuk dengan akun Google yang sama di laptop dan HP. Progres di kedua perangkat akan digabung, tidak ada yang hilang.</p>`}
+  <p class="small mute">Status: <span id="syncSt">${esc(sync.status)}</span></p><div class="row" style="margin-top:10px">${sync.user ? `<button class="btn pri" id="snow">Sinkronkan sekarang</button><button class="btn ghost" id="sout">Keluar</button>` : `<button class="btn pri" id="sin">Masuk dengan Google</button>`}</div></div>`;
+}
+function bindSyncCard() {
+  const a = $('#sin'); if (a) a.onclick = signIn;
+  const b = $('#snow'); if (b) b.onclick = () => (sync.on ? pushNow() : startSync());
+  const c = $('#sout'); if (c) c.onclick = () => firebase.auth().signOut();
+}
+
 /* ---------- event global ---------- */
 document.addEventListener('click', e => {
   const t = e.target.closest('button,[data-tab]'); if (!t) return;
@@ -683,4 +779,5 @@ document.addEventListener('click', e => { if (e.target.closest('[data-close]')) 
 if (ses && !location.hash) location.hash = '#kuis';
 render();
 if (!S.guideSeen) welcome();
+initSync();
 }
