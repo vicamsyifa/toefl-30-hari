@@ -83,11 +83,12 @@ TOEFL.weeks = {
 };
 
 TOEFL.routine = [
-  ["10 menit", "Kosakata", "Kartu kata baru + ulangan kartu yang jatuh tempo"],
-  ["20–30 menit", "Materi & video", "Baca catatan skill hari ini, tonton 1 video"],
-  ["30–40 menit", "Latihan", "Drill soal sesuai roadmap, baca semua pembahasan"],
-  ["15 menit", "Listening", "Dengar dulu tanpa transkrip, lalu cek transkrip"],
-  ["10 menit", "Bank kesalahan", "Kerjakan ulang soal yang kemarin salah"]
+  ["10 menit", "Kosakata", "Kartu kata: kata akademik + kata simpananmu dari buku/film"],
+  ["25 menit", "Fondasi", "Satu pelajaran grammar dasar: slide, pilihan ganda, esai, konteks"],
+  ["20–30 menit", "Materi & video TOEFL", "Baca catatan skill hari ini, tonton 1 video"],
+  ["30–40 menit", "Latihan TOEFL", "Drill soal sesuai roadmap, baca semua pembahasan"],
+  ["10 menit", "Bank kesalahan", "Kerjakan ulang soal yang kemarin salah"],
+  ["15 menit", "Membaca santai", "Buku level rendah, ketuk kata asing, simpan 5–8 kata"]
 ];
 
 TOEFL.strategy = [
