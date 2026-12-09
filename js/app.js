@@ -208,39 +208,75 @@ function mtFmt(t, allEn) {
 const mtId = t => mtFmt(t, false), mtEn = t => mtFmt(t, true);
 const wSeg = t => esc(t).replace(/\{([A-D])\|([^}]*)\}/g, (m, l, x) => `<u class="seg">${x}</u><span class="segl">${l}</span>`);
 const MT_ORDER = () => Object.keys(SK).filter(k => MT[k]);
-let ms = null; // status contoh soal di halaman materi: { s, i: {soalIdx: {pick, step}} }
+let ms = null; // status halaman materi: { s, p: slide aktif, q: {soalIdx: {pick, step}} }
+let mtMode = 'slide';
+try { mtMode = localStorage.getItem('toefl30.mtmode') || 'slide'; } catch (e) { }
+const MT_SEC = {
+  pelan: ['📖', 'Penjelasan pelan-pelan', 'Penjelasan'], istilah: ['🔤', 'Istilah yang perlu kamu tahu', 'Istilah'],
+  ciri: ['🔍', 'Rumus & ciri untuk mengenali', 'Ciri'], contoh: ['💬', 'Contoh kalimat & pembahasan', 'Contoh'],
+  langkah: ['🪜', 'Langkah menjawab (tepat & cepat)', 'Langkah'], jebakan: ['⚠️', 'Jebakan yang perlu diwaspadai', 'Jebakan'],
+  soal: ['✏️', 'Contoh soal dibahas', 'Contoh soal'], video: ['▶️', 'Video tambahan & latihan', 'Video']
+};
+const dly = i => `style="animation-delay:${Math.min(i, 8) * 90}ms"`;
+function mtSlides(s) {
+  const m = MT[s], kind = s[0], out = [];
+  if (m) {
+    const pl = m.pelan || [], per = 2, np = Math.ceil(pl.length / per);
+    for (let k = 0; k < np; k++) out.push({ id: 'pelan', sub: np > 1 ? `${k + 1}/${np}` : '', body: pl.slice(k * per, k * per + per).map((p, i) => `<p class="mtp anim" ${dly(i)}>${mtId(p)}</p>`).join('') + (k === 0 ? '' : '') });
+    if (m.istilah && m.istilah.length) out.push({ id: 'istilah', body: `<p class="small mute">Tebak dulu artinya, lalu ketuk kartu untuk membalik.</p><div class="flips">${m.istilah.map(([a, b], i) => `<button class="flip anim" ${dly(i)} data-flip="1"><span class="fr">${esc(a)}</span><span class="bk">${mtId(b)}</span><small>ketuk untuk membalik</small></button>`).join('')}</div><button class="btn sm ghost" data-flipall="1" style="margin-top:10px">Buka semua kartu</button>` });
+    out.push({ id: 'ciri', h: kind === 'L' ? 'Tanda yang perlu didengar' : kind === 'R' ? 'Cara mengenali soalnya' : null, body: `<div class="ciris">${(m.ciri || []).map((c, i) => `<div class="cr anim" ${dly(i)}><span class="crn">${i + 1}</span><div>${mtId(c)}</div></div>`).join('')}</div>` });
+    out.push({ id: 'contoh', body: `<p class="small mute">Baca kalimatnya, coba pahami sendiri, lalu buka arti dan pembahasannya.</p><div class="mex">${(m.contoh || []).map(([en, id, b], i) => `<div class="mexi anim" ${dly(i)}><div class="row between" style="flex-wrap:nowrap;align-items:start"><p class="en" data-tap>${mtEn(en)}</p><button class="btn sm ghost" data-mspk="${i}" title="Dengarkan">▶</button></div><button class="lnk" data-rv="1">Lihat arti & pembahasan ▾</button><div class="rv"><p class="small mute">${esc(plain(id))}</p><p class="small bh">💡 ${mtId(b)}</p></div></div>`).join('')}</div>` });
+    out.push({ id: 'langkah', body: `<ol class="stepper">${(m.langkah || []).map((c, i) => `<li class="anim" ${dly(i)}><span class="sn">${i + 1}</span><div>${mtId(c)}</div></li>`).join('')}</ol>` });
+    out.push({ id: 'jebakan', body: `<div class="jbk">${(m.jebakan || []).map(([h, b], i) => `<div class="jb anim" ${dly(i)}><b>⚠ ${mtId(h)}</b><p>${mtId(b)}</p></div>`).join('')}</div>` });
+    (m.soal || []).forEach((q, i) => out.push({ id: 'soal', sub: `${i + 1}/${m.soal.length}`, body: (i === 0 ? `<p class="small mute">Coba jawab dulu, lalu buka pembahasannya satu langkah demi satu langkah.</p>` : '') + msHTML(s, q, i) }));
+  }
+  const oi = MT_ORDER().indexOf(s), ord = MT_ORDER();
+  out.push({ id: 'video', body: `<p class="small mute">Tonton setelah membaca materi di atas, supaya penjelasan berbahasa Inggris di video lebih mudah diikuti. Nomor skill di judul video mengikuti buku Longman, bukan nomor di aplikasi ini.</p>${vidList(videosFor([s]).slice(0, 4))}<div class="finish anim"><b>🎉 Materi ${esc(s)} selesai dibaca!</b><p class="small">Sekarang kerjakan latihan. Soal yang salah otomatis masuk bank kesalahan untuk diulang.</p><div class="row" style="margin-top:10px"><button class="btn pri" data-prac="${esc(s)}">Latihan skill ini (8 soal)</button>${oi >= 0 && oi < ord.length - 1 ? `<a class="btn ghost" href="#skill-${ord[oi + 1]}">Materi berikutnya: ${ord[oi + 1]} ›</a>` : ''}</div></div>` });
+  return out;
+}
+function slideHead(sl) { const d = MT_SEC[sl.id]; return `<h2 class="mth"><span class="mti">${d[0]}</span>${esc(sl.h || d[1])}${sl.sub ? ` <span class="chip">${sl.sub}</span>` : ''}</h2>`; }
 function pageSkill(s) {
   const m = MT[s];
   if (!SK[s]) { location.hash = '#materi'; return; }
-  if (!ms || ms.s !== s) ms = { s, q: {} };
-  const sec = lgSec(s), kind = s[0], ord = MT_ORDER(), oi = ord.indexOf(s);
-  const src = `Materi ${s}: ${skillName(s)}`;
+  if (!ms || ms.s !== s) ms = { s, q: {}, p: 0 };
+  const sec = lgSec(s), src = `Materi ${s}: ${skillName(s)}`, slides = mtSlides(s);
+  ms.p = Math.max(0, Math.min(slides.length - 1, ms.p));
   const lgBtns = m ? (m.lg || []).map(n => { const e = LGM[sec][n] || ['?', '']; return `<button class="lgb" data-lgo="${sec}:${n}"><b>Skill ${n}</b><span>${esc(e[1])}</span><small>hal. ${e[0]} · buka di PDF</small></button>`; }).join('') : '';
-  const sect = (id, h, body) => body ? `<section class="card mt" id="mt-${id}"><h2>${h}</h2>${body}</section>` : '';
-  let html = '';
-  if (!m) html = `<div class="card"><p>Materi lengkap untuk skill ini sedang disiapkan. Sementara itu, baca ringkasannya:</p><p class="sum" style="white-space:pre-line">${esc(SK[s].summary || '')}</p></div>`;
+  const ids = [...new Set(slides.map(x => x.id))];
+  let body;
+  if (!m) body = `<div class="card"><p>Materi lengkap untuk skill ini sedang disiapkan. Sementara itu, baca ringkasannya:</p><p class="sum" style="white-space:pre-line">${esc(SK[s].summary || '')}</p></div>` + slides.map(sl => `<section class="card mt">${slideHead(sl)}${sl.body}</section>`).join('');
+  else if (mtMode === 'all') body = slides.map((sl, i) => `<section class="card mt mt-${sl.id}" ${slides.findIndex(x => x.id === sl.id) === i ? `id="mt-${sl.id}"` : ''}>${slideHead(sl)}${sl.body}</section>`).join('');
   else {
-    const cn = kind === 'L' ? 'Tanda yang perlu didengar' : kind === 'R' ? 'Cara mengenali soalnya' : 'Rumus & ciri untuk mengenali';
-    html = sect('pelan', '1. Penjelasan pelan-pelan', (m.pelan || []).map(p => `<p class="mtp">${mtId(p)}</p>`).join(''))
-      + sect('istilah', '2. Istilah yang perlu kamu tahu', m.istilah && m.istilah.length ? `<dl class="ist">${m.istilah.map(([a, b]) => `<dt data-tap>${wrapWords(a)}</dt><dd>${mtId(b)}</dd>`).join('')}</dl>` : '')
-      + sect('ciri', '3. ' + cn, `<ul class="mtl ciri">${(m.ciri || []).map(c => `<li>${mtId(c)}</li>`).join('')}</ul>`)
-      + sect('contoh', '4. Contoh kalimat & pembahasan', `<div class="mex">${(m.contoh || []).map(([en, id, b], i) => `<div class="mexi"><div class="row between" style="flex-wrap:nowrap;align-items:start"><p class="en" data-tap>${mtEn(en)}</p><button class="btn sm ghost" data-mspk="${i}" title="Dengarkan">▶</button></div><p class="small mute">${esc(plain(id))}</p><p class="small bh">${mtId(b)}</p></div>`).join('')}</div>`)
-      + sect('langkah', '5. Langkah menjawab soal (tepat & cepat)', `<ol class="mtl steps">${(m.langkah || []).map(c => `<li>${mtId(c)}</li>`).join('')}</ol>`)
-      + sect('jebakan', '6. Jebakan yang perlu diwaspadai', `<div class="jbk">${(m.jebakan || []).map(([h, b]) => `<div class="jb"><b>⚠ ${mtId(h)}</b><p>${mtId(b)}</p></div>`).join('')}</div>`)
-      + sect('soal', '7. Contoh soal dibahas langkah demi langkah', `<p class="small mute">Coba jawab dulu, lalu buka pembahasannya satu langkah demi satu langkah.</p>${(m.soal || []).map((q, i) => msHTML(s, q, i)).join('')}`);
+    const sl = slides[ms.p], cur = sl.id;
+    body = `<div class="mtprog"><div class="mtsteps">${ids.map(id => { const first = slides.findIndex(x => x.id === id), done = slides.map(x => x.id).lastIndexOf(id) < ms.p; return `<button class="mts ${id === cur ? 'on' : done ? 'done' : ''}" data-mjump="${first}" title="${esc(MT_SEC[id][2])}"><span>${done ? '✓' : MT_SEC[id][0]}</span><small>${esc(MT_SEC[id][2])}</small></button>`; }).join('')}</div><div class="pbar"><i style="width:${pct(ms.p + 1, slides.length)}%"></i></div><div class="small mute" style="margin-top:4px">Bagian ${ms.p + 1} dari ${slides.length}</div></div>
+    <section class="card mt slide mt-${cur}" id="mtslide">${slideHead(sl)}${sl.body}</section>
+    <div class="mtnav"><button class="btn" data-mnav="-1" ${ms.p ? '' : 'disabled'}>‹ Sebelumnya</button>${ms.p < slides.length - 1 ? `<button class="btn pri" data-mnav="1">Lanjut ›</button>` : ''}</div>`;
   }
-  const vids = videosFor([s]).slice(0, 4);
-  html += sect('video', (m ? '8' : '') + (m ? '. ' : '') + 'Video tambahan', `<p class="small mute">Tonton setelah membaca materi di atas, supaya penjelasan berbahasa Inggris di video lebih mudah diikuti. Nomor skill di judul video mengikuti buku Longman, bukan nomor di aplikasi ini.</p>${vidList(vids)}`);
-  html += `<section class="card mt"><h2>Selanjutnya: latihan</h2><p>Setelah paham contoh soal, kerjakan latihan skill ini. Soal yang salah otomatis masuk bank kesalahan untuk diulang.</p><div class="row" style="margin-top:12px"><button class="btn pri" data-prac="${esc(s)}">Latihan skill ini (8 soal)</button>${oi > 0 ? `<a class="btn ghost" href="#skill-${ord[oi - 1]}">‹ ${ord[oi - 1]}</a>` : ''}${oi >= 0 && oi < ord.length - 1 ? `<a class="btn ghost" href="#skill-${ord[oi + 1]}">${ord[oi + 1]} ›</a>` : ''}</div></section>`;
-  const toc = m ? [['pelan', 'Penjelasan'], ['istilah', 'Istilah'], ['ciri', kind === 'L' ? 'Tanda' : 'Ciri'], ['contoh', 'Contoh'], ['langkah', 'Langkah'], ['jebakan', 'Jebakan'], ['soal', 'Contoh soal'], ['video', 'Video']] : [];
-  view.innerHTML = `<section class="band"><div class="row"><a class="btn sm ghost" href="#materi">‹ Semua materi</a><span class="chip red">${esc(s)}</span><span class="chip">${esc({ structure: 'Structure', written: 'Written Expression', listening: 'Listening', reading: 'Reading' }[skillSec(s)] || '')}</span></div><h1 style="margin-top:12px">${esc(skillName(s))}</h1>${m ? `<p class="goal">Baca pelan-pelan dari atas ke bawah. Ketuk kata bahasa Inggris yang belum kamu tahu untuk melihat artinya dan menyimpannya ke kartu kosakata.</p>` : ''}
-  ${lgBtns ? `<div class="lgbox"><div class="small"><b>Di buku Longman</b> (The Paper Test, Deborah Phillips). Ketuk untuk membuka halamannya di PDF-mu.</div><div class="lgbs">${lgBtns}</div></div>` : ''}
-  ${toc.length ? `<nav class="mtoc">${toc.map(([id, n]) => `<a href="javascript:void 0" data-mgo="${id}">${n}</a>`).join('')}</nav>` : ''}</section><div data-src="${esc(src)}">${html}</div>`;
+  view.innerHTML = `<section class="band"><div class="row"><a class="btn sm ghost" href="#materi">‹ Semua materi</a><span class="chip red">${esc(s)}</span><span class="chip">${esc({ structure: 'Structure', written: 'Written Expression', listening: 'Listening', reading: 'Reading' }[skillSec(s)] || '')}</span></div><h1 style="margin-top:12px">${esc(skillName(s))}</h1>
+  ${lgBtns ? `<details class="lgbox"><summary class="small"><b>📕 Di buku Longman:</b> ${esc(lgLine(s).replace('Di buku Longman: ', ''))} · ketuk untuk membuka halamannya</summary><div class="lgbs">${lgBtns}</div></details>` : ''}
+  ${m ? `<div class="row mtmode"><span class="small mute">Tampilan:</span><button class="btn sm ${mtMode === 'slide' ? 'pri' : 'ghost'}" data-mmode="slide">Per bagian</button><button class="btn sm ${mtMode === 'all' ? 'pri' : 'ghost'}" data-mmode="all">Semua sekaligus</button></div>` : ''}
+  ${m && mtMode === 'all' ? `<nav class="mtoc">${ids.map(id => `<a href="javascript:void 0" data-mgo="${id}">${MT_SEC[id][0]} ${MT_SEC[id][2]}</a>`).join('')}</nav>` : ''}</section><div data-src="${esc(src)}">${body}</div>`;
+  bindSkill(s, slides);
+}
+function bindSkill(s, slides) {
+  const m = MT[s] || {};
+  const go = p => { ms.p = Math.max(0, Math.min(slides.length - 1, p)); stopSpeak(); pageSkill(s); const el = $('.mtprog'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  view.querySelectorAll('[data-mnav]').forEach(b => b.onclick = () => go(ms.p + +b.dataset.mnav));
+  view.querySelectorAll('[data-mjump]').forEach(b => b.onclick = () => go(+b.dataset.mjump));
+  view.querySelectorAll('[data-mmode]').forEach(b => b.onclick = () => { mtMode = b.dataset.mmode; try { localStorage.setItem('toefl30.mtmode', mtMode); } catch (e) { } pageSkill(s); });
   view.querySelectorAll('[data-mgo]').forEach(a => a.onclick = () => { const el = $('#mt-' + a.dataset.mgo); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   view.querySelectorAll('[data-mspk]').forEach(b => b.onclick = () => speak([{ s: 'W', t: plain(m.contoh[+b.dataset.mspk][0]).replace(/\*/g, '') }]));
   view.querySelectorAll('[data-lgo]').forEach(b => b.onclick = () => { const [sc, n] = b.dataset.lgo.split(':'); openLongman(sc, +n); });
+  view.querySelectorAll('[data-flip]').forEach(b => b.onclick = () => b.classList.toggle('on'));
+  view.querySelectorAll('[data-flipall]').forEach(b => b.onclick = () => view.querySelectorAll('.flip').forEach(f => f.classList.add('on')));
+  view.querySelectorAll('[data-rv]').forEach(b => b.onclick = () => { const p = b.parentElement; p.classList.toggle('open'); b.textContent = p.classList.contains('open') ? 'Sembunyikan ▴' : 'Lihat arti & pembahasan ▾'; });
   bindMs(s);
 }
+document.addEventListener('keydown', e => {
+  if (!location.hash.startsWith('#skill-') || mtMode !== 'slide' || !ms || e.target.matches('input,select,textarea') || !$('#modal').hidden) return;
+  const b = e.key === 'ArrowRight' ? $('[data-mnav="1"]') : e.key === 'ArrowLeft' ? $('[data-mnav="-1"]') : null;
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
 function msHTML(s, q, i) {
   const st = ms.q[i] || {}, kind = s[0], done = st.pick != null, nStep = st.step || 0;
   let head = '';
