@@ -1480,7 +1480,7 @@ function pushNow() {
   if (!sync.ref || !sync.on) return Promise.resolve();
   clearTimeout(sync.timer);
   setSync('Mengirim…');
-  return sync.ref.set({ data: JSON.stringify(S), at: Date.now(), dev: DEV })
+  return sync.ref.set({ data: JSON.stringify(S), at: Date.now(), dev: DEV }, { merge: true })
     .then(() => setSync('Tersinkron ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })))
     .catch(e => setSync('Belum terkirim (' + (e.code || 'offline') + '). Akan dicoba lagi saat menyimpan berikutnya.'));
 }
